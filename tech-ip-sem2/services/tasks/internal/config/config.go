@@ -27,6 +27,7 @@ type Config struct {
 	TasksPort    string
 	AuthGRPCAddr string
 	LogLevel     string
+	InstanceID   string
 	DB           DatabaseConfig
 	Redis        RedisConfig
 }
@@ -36,6 +37,7 @@ func Load() (*Config, error) {
 		TasksPort:    getEnv("TASKS_PORT", "8082"),
 		AuthGRPCAddr: getEnv("AUTH_GRPC_ADDR", "localhost:50051"),
 		LogLevel:     getEnv("LOG_LEVEL", "info"),
+		InstanceID:   getEnv("INSTANCE_ID", "unknown"),
 		DB: DatabaseConfig{
 			Host:     getEnv("DB_HOST", "localhost"),
 			Port:     getEnv("DB_PORT", "5432"),

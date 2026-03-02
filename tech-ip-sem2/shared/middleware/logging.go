@@ -28,7 +28,7 @@ func LoggingMiddleware(next http.Handler) http.Handler {
 		requestID := GetRequestID(r.Context())
 
 		// Создаём entry с request-id
-		logEntry := logger.WithRequestID(logger.Logger, requestID)
+		logEntry := logger.Logger.WithField("request_id", requestID)
 
 		// Логируем начало запроса (опционально, на DEBUG уровне)
 		logEntry.Debugf("request started: %s %s", r.Method, r.URL.Path)

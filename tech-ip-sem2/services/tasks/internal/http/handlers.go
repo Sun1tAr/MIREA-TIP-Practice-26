@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/sirupsen/logrus"
@@ -17,25 +18,32 @@ type TaskHandler struct {
 	taskService *service.TaskService
 	authClient  *authclient.Client
 	logger      *logrus.Logger
+	instanceID  string
 }
 
 func NewTaskHandler(ts *service.TaskService, ac *authclient.Client, logger *logrus.Logger) *TaskHandler {
+	instanceID := os.Getenv("INSTANCE_ID")
+	if instanceID == "" {
+		instanceID = "unknown"
+	}
 	return &TaskHandler{
 		taskService: ts,
 		authClient:  ac,
 		logger:      logger,
+		instanceID:  instanceID,
 	}
 }
 
-// verifySession проверяет сессию через cookie (вместо Bearer token)
+// verifySession проверяет сессию через cookie
 func (h *TaskHandler) verifySession(w http.ResponseWriter, r *http.Request) bool {
 	requestID := middleware.GetRequestID(r.Context())
 	logEntry := h.logger.WithFields(logrus.Fields{
-		"component":  "http_handler",
-		"request_id": requestID,
+		"component":   "http_handler",
+		"handler":     "verifySession",
+		"request_id":  requestID,
+		"instance_id": h.instanceID,
 	})
 
-	// Получаем session cookie
 	sessionCookie, err := r.Cookie("session_id")
 	if err != nil {
 		logEntry.Warn("session cookie missing")
@@ -43,8 +51,6 @@ func (h *TaskHandler) verifySession(w http.ResponseWriter, r *http.Request) bool
 		return false
 	}
 
-	// В учебном проекте просто проверяем, что cookie не пустая и равна ожидаемой
-	// В реальном проекте здесь была бы проверка в БД или Redis
 	if sessionCookie.Value != "demo-session-123" {
 		logEntry.Warn("invalid session")
 		http.Error(w, `{"error":"unauthorized - invalid session"}`, http.StatusUnauthorized)
@@ -55,7 +61,7 @@ func (h *TaskHandler) verifySession(w http.ResponseWriter, r *http.Request) bool
 	return true
 }
 
-// sanitizeInput - простая защита от XSS (замена опасных символов)
+// sanitizeInput - простая защита от XSS
 func sanitizeInput(input string) string {
 	replacer := strings.NewReplacer(
 		"<", "&lt;",
@@ -67,7 +73,26 @@ func sanitizeInput(input string) string {
 	return replacer.Replace(input)
 }
 
-// Структуры запросов/ответов (без изменений)
+// HealthHandler обрабатывает GET /health
+func (h *TaskHandler) HealthHandler(w http.ResponseWriter, r *http.Request) {
+	requestID := middleware.GetRequestID(r.Context())
+
+	h.logger.WithFields(logrus.Fields{
+		"component":   "http_handler",
+		"handler":     "HealthHandler",
+		"request_id":  requestID,
+		"instance_id": h.instanceID,
+	}).Debug("health check requested")
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Instance-ID", h.instanceID)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":      "ok",
+		"instance_id": h.instanceID,
+		"service":     "tasks",
+	})
+}
+
 type createTaskRequest struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
@@ -111,9 +136,10 @@ func toTaskResponses(tasks []*models.Task) []taskResponse {
 func (h *TaskHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 	requestID := middleware.GetRequestID(r.Context())
 	logEntry := h.logger.WithFields(logrus.Fields{
-		"component":  "http_handler",
-		"handler":    "CreateTask",
-		"request_id": requestID,
+		"component":   "http_handler",
+		"handler":     "CreateTask",
+		"request_id":  requestID,
+		"instance_id": h.instanceID,
 	})
 
 	if !h.verifySession(w, r) {
@@ -127,7 +153,6 @@ func (h *TaskHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Санитизация description
 	req.Description = sanitizeInput(req.Description)
 
 	if req.Title == "" {
@@ -145,6 +170,7 @@ func (h *TaskHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 
 	logEntry.WithField("task_id", task.ID).Info("task created successfully")
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Instance-ID", h.instanceID)
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(toTaskResponse(task))
 }
@@ -153,9 +179,10 @@ func (h *TaskHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 func (h *TaskHandler) ListTasks(w http.ResponseWriter, r *http.Request) {
 	requestID := middleware.GetRequestID(r.Context())
 	logEntry := h.logger.WithFields(logrus.Fields{
-		"component":  "http_handler",
-		"handler":    "ListTasks",
-		"request_id": requestID,
+		"component":   "http_handler",
+		"handler":     "ListTasks",
+		"request_id":  requestID,
+		"instance_id": h.instanceID,
 	})
 
 	if !h.verifySession(w, r) {
@@ -171,6 +198,7 @@ func (h *TaskHandler) ListTasks(w http.ResponseWriter, r *http.Request) {
 
 	logEntry.WithField("count", len(tasks)).Debug("tasks listed")
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Instance-ID", h.instanceID)
 	json.NewEncoder(w).Encode(toTaskResponses(tasks))
 }
 
@@ -178,9 +206,10 @@ func (h *TaskHandler) ListTasks(w http.ResponseWriter, r *http.Request) {
 func (h *TaskHandler) GetTask(w http.ResponseWriter, r *http.Request) {
 	requestID := middleware.GetRequestID(r.Context())
 	logEntry := h.logger.WithFields(logrus.Fields{
-		"component":  "http_handler",
-		"handler":    "GetTask",
-		"request_id": requestID,
+		"component":   "http_handler",
+		"handler":     "GetTask",
+		"request_id":  requestID,
+		"instance_id": h.instanceID,
 	})
 
 	if !h.verifySession(w, r) {
@@ -202,6 +231,7 @@ func (h *TaskHandler) GetTask(w http.ResponseWriter, r *http.Request) {
 
 	logEntry.WithField("task_id", id).Debug("task retrieved")
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Instance-ID", h.instanceID)
 	json.NewEncoder(w).Encode(toTaskResponse(task))
 }
 
@@ -209,9 +239,10 @@ func (h *TaskHandler) GetTask(w http.ResponseWriter, r *http.Request) {
 func (h *TaskHandler) UpdateTask(w http.ResponseWriter, r *http.Request) {
 	requestID := middleware.GetRequestID(r.Context())
 	logEntry := h.logger.WithFields(logrus.Fields{
-		"component":  "http_handler",
-		"handler":    "UpdateTask",
-		"request_id": requestID,
+		"component":   "http_handler",
+		"handler":     "UpdateTask",
+		"request_id":  requestID,
+		"instance_id": h.instanceID,
 	})
 
 	if !h.verifySession(w, r) {
@@ -226,12 +257,10 @@ func (h *TaskHandler) UpdateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Санитизация description, если оно передано
 	if req.Description != nil {
 		sanitized := sanitizeInput(*req.Description)
 		req.Description = &sanitized
 	}
-	// title тоже можно санитизировать, но для учебных целей оставим как есть
 
 	task, err := h.taskService.Update(r.Context(), id, req.Title, req.Description, req.DueDate, req.Done)
 	if err == sql.ErrNoRows {
@@ -247,6 +276,7 @@ func (h *TaskHandler) UpdateTask(w http.ResponseWriter, r *http.Request) {
 
 	logEntry.WithField("task_id", id).Info("task updated successfully")
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Instance-ID", h.instanceID)
 	json.NewEncoder(w).Encode(toTaskResponse(task))
 }
 
@@ -254,9 +284,10 @@ func (h *TaskHandler) UpdateTask(w http.ResponseWriter, r *http.Request) {
 func (h *TaskHandler) DeleteTask(w http.ResponseWriter, r *http.Request) {
 	requestID := middleware.GetRequestID(r.Context())
 	logEntry := h.logger.WithFields(logrus.Fields{
-		"component":  "http_handler",
-		"handler":    "DeleteTask",
-		"request_id": requestID,
+		"component":   "http_handler",
+		"handler":     "DeleteTask",
+		"request_id":  requestID,
+		"instance_id": h.instanceID,
 	})
 
 	if !h.verifySession(w, r) {
@@ -277,6 +308,7 @@ func (h *TaskHandler) DeleteTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logEntry.WithField("task_id", id).Info("task deleted successfully")
+	w.Header().Set("X-Instance-ID", h.instanceID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -284,9 +316,10 @@ func (h *TaskHandler) DeleteTask(w http.ResponseWriter, r *http.Request) {
 func (h *TaskHandler) SearchTasks(w http.ResponseWriter, r *http.Request) {
 	requestID := middleware.GetRequestID(r.Context())
 	logEntry := h.logger.WithFields(logrus.Fields{
-		"component":  "http_handler",
-		"handler":    "SearchTasks",
-		"request_id": requestID,
+		"component":   "http_handler",
+		"handler":     "SearchTasks",
+		"request_id":  requestID,
+		"instance_id": h.instanceID,
 	})
 
 	if !h.verifySession(w, r) {
@@ -299,7 +332,6 @@ func (h *TaskHandler) SearchTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Санитизация поискового запроса (на всякий случай)
 	query = sanitizeInput(query)
 
 	unsafe := r.URL.Query().Get("unsafe") == "true"
@@ -317,5 +349,6 @@ func (h *TaskHandler) SearchTasks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Instance-ID", h.instanceID)
 	json.NewEncoder(w).Encode(toTaskResponses(tasks))
 }

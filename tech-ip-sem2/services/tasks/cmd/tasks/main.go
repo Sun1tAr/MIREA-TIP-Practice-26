@@ -26,6 +26,17 @@ func main() {
 		logrusLogger.WithError(err).Fatal("failed to load config")
 	}
 
+	// Добавляем instance_id в логи
+	logrusLogger = logrusLogger.WithField("instance_id", cfg.InstanceID).Logger
+
+	logrusLogger.WithFields(map[string]interface{}{
+		"port":        cfg.TasksPort,
+		"instance_id": cfg.InstanceID,
+		"auth_addr":   cfg.AuthGRPCAddr,
+		"redis_addr":  cfg.Redis.Addr,
+		"db_host":     cfg.DB.Host,
+	}).Info("starting tasks service")
+
 	// Инициализация репозитория (БД)
 	var repo repository.TaskRepository
 	if cfg.DB.Driver == "postgres" {
@@ -57,7 +68,7 @@ func main() {
 	)
 	defer cacheClient.Close()
 
-	// Проверяем подключение к Redis (только для лога)
+	// Проверяем подключение к Redis
 	if err := cacheClient.Ping(context.Background()); err != nil {
 		logrusLogger.WithError(err).Warn("redis not available, continuing without cache")
 	} else {
@@ -72,6 +83,11 @@ func main() {
 
 	// Настройка роутера
 	mux := http.NewServeMux()
+
+	// Health endpoint (не требует аутентификации)
+	mux.HandleFunc("GET /health", taskHandler.HealthHandler)
+
+	// Основные endpoints
 	mux.HandleFunc("POST /v1/tasks", taskHandler.CreateTask)
 	mux.HandleFunc("GET /v1/tasks", taskHandler.ListTasks)
 	mux.HandleFunc("GET /v1/tasks/{id}", taskHandler.GetTask)
@@ -88,7 +104,7 @@ func main() {
 	handler = middleware.LoggingMiddleware(handler)
 
 	addr := fmt.Sprintf(":%s", cfg.TasksPort)
-	logrusLogger.WithField("port", cfg.TasksPort).Info("tasks service starting")
+	logrusLogger.WithField("port", cfg.TasksPort).Info("tasks service started")
 	if err := http.ListenAndServe(addr, handler); err != nil {
 		logrusLogger.WithError(err).Fatal("server failed")
 	}
